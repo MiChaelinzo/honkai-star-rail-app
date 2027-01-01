@@ -217,7 +217,6 @@ export async function getGameProfile(email: string, game: GameId): Promise<GameP
 export async function createSession(token: string, userId: string, expiresAt: number): Promise<void> {
   const session: Session = { id: token, userId, expiresAt }
   await kvPut({ PK: sessionPk(token), SK: "SESSION", ...session })
-  )
 }
 
 export async function getSession(token: string): Promise<Session | null> {
