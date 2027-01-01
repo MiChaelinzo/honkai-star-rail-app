@@ -18,6 +18,10 @@ export default async function LoginPage() {
         <span className="font-heading text-lg font-semibold tracking-tight">Astral Warp Archive</span>
       </Link>
 
+      <div className="mb-4 w-full max-w-sm rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+        Database migrated 1 Jan 2027 — please create a new account. Old accounts could not be transferred.
+      </div>
+
       <Card className="w-full max-w-sm border-border/60 bg-card/80 backdrop-blur">
         <CardHeader>
           <CardTitle className="font-heading text-2xl">Welcome back</CardTitle>
