@@ -115,6 +115,9 @@ export default async function HomePage({
                     <Button render={<Link href={`/database?game=${gameId}`} />} nativeButton={false} variant="secondary" size="sm">
                       Database <ArrowRight className="size-4" />
                     </Button>
+                    <Button render={<Link href="/import" />} nativeButton={false} variant="secondary" size="sm">
+                      Import pulls <ArrowRight className="size-4" />
+                    </Button>
                   </div>
                 </CardContent>
               </Card>
@@ -132,7 +135,7 @@ export default async function HomePage({
                 </p>
                 <div className="mt-2 flex gap-2">
                   <AddPullDialog gameId={gameId} />
-                  <Button render={<Link href={`/settings?game=${gameId}`} />} nativeButton={false} variant="secondary">
+                  <Button render={<Link href="/import" />} nativeButton={false} variant="secondary">
                     Import history
                   </Button>
                 </div>
