@@ -4,6 +4,8 @@ import { AppShell } from "@/components/app-shell"
 import { PullDatabase, type DbRow } from "@/components/pull-database"
 import { Card, CardContent } from "@/components/ui/card"
 import { Database as DatabaseIcon } from "lucide-react"
+import { isPremium } from "@/lib/premium"
+import { PremiumGate } from "@/components/premium-gate"
 
 export default async function DatabasePage({
   searchParams,
@@ -55,6 +57,7 @@ export default async function DatabasePage({
             </div>
           </div>
 
+          <PremiumGate isSupporter={!(isPremium("database") && !user.isSupporter)} title="Pull Database">
           <Card className="border-border/60 bg-card/70 backdrop-blur">
             <CardContent className="py-6">
               {rows.length === 0 ? (
@@ -67,8 +70,10 @@ export default async function DatabasePage({
               )}
             </CardContent>
           </Card>
+          </PremiumGate>
         </div>
       </div>
     </AppShell>
   )
 }
+

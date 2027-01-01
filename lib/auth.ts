@@ -41,9 +41,12 @@ export async function getCurrentUser(): Promise<PublicUser | null> {
   const cookieStore = await cookies()
   const token = cookieStore.get(COOKIE_NAME)?.value
   if (!token) return null
-  const session = await getSession(token)
-  if (!session) return null
-  const user = await getUserByEmail(session.userId)
+  let session, user
+  try {
+    session = await getSession(token)
+    if (!session) return null
+    user = await getUserByEmail(session.userId)
+  } catch { return null }
   if (!user) return null
   return toPublic(user)
 }
@@ -78,3 +81,4 @@ export async function getCurrentAdmin(): Promise<PublicUser | null> {
   if (!user || !isAdminEmail(user.email)) return null
   return user
 }
+

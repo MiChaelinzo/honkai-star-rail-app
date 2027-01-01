@@ -1,62 +1,88 @@
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb"
-import {
-  DynamoDBDocumentClient,
-  PutCommand,
-  GetCommand,
-  QueryCommand,
-  DeleteCommand,
-  UpdateCommand,
-} from "@aws-sdk/lib-dynamodb"
-import { awsCredentialsProvider } from "@vercel/functions/oidc"
+import mysql from "mysql2/promise"
 import type {
-  User,
-  Session,
-  WarpRecord,
-  BannerType,
-  Pull,
-  UserStats,
-  GameProfile,
-  TodoItem,
-  Activity,
-  ReceiptSubmission,
-  SupporterStatus,
+  User, Session, WarpRecord, BannerType, Pull, UserStats, GameProfile,
+  TodoItem, Activity, ReceiptSubmission, SupporterStatus,
 } from "./types"
 import { GAME_IDS, type GameId } from "./games"
 
-export const TABLE_NAME = process.env.DYNAMODB_TABLE_NAME
+// TiDB (MySQL-compatible) single-table KV store, replacing AWS DynamoDB
+// after the AWS free plan closed. Same PK/SK design, JSON payload per row.
+// Env: DB_HOST, DB_USER, DB_PASSWORD, DB_NAME (same TiDB cluster as SKYWATCH).
+export const TABLE_NAME = "astral_kv"
 
-const client = new DynamoDBClient({
-  region: process.env.AWS_REGION,
-  credentials: awsCredentialsProvider({
-    roleArn: process.env.AWS_ROLE_ARN as string,
-    clientConfig: { region: process.env.AWS_REGION },
-  }),
-})
+let pool: mysql.Pool | null = null
+let tableReady: Promise<void> | null = null
 
-const docClient = DynamoDBDocumentClient.from(client, {
-  marshallOptions: { removeUndefinedValues: true },
-})
+function getPool(): mysql.Pool {
+  if (!pool) {
+    pool = mysql.createPool({
+      host: process.env.DB_HOST, port: 4000, user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD, database: process.env.DB_NAME,
+      ssl: { minVersion: "TLSv1.2", rejectUnauthorized: true },
+      connectionLimit: 5, connectTimeout: 10000,
+    })
+  }
+  return pool
+}
 
-/*
- * Single-table design (composite key: PK + SK) — multi-game
- * ------------------------------------------------------------------
- *  Entity       | PK                      | SK
- * ------------------------------------------------------------------
- *  User         | USER#<email>            | PROFILE
- *  GameProfile  | USER#<email>            | GAMEPROFILE#<gameId>
- *  WarpRecord   | USER#<email>            | WARP#<gameId>#<banner>
- *  Activity     | USER#<email>            | ACTIVITY
- *  Session      | SESSION#<token>         | SESSION
- *  Receipt      | RECEIPTS                | RECEIPT#<submittedAt>#<id>
- *  Leaderboard  | LEADERBOARD#<gameId>    | USER#<email>
- *
- *  A single user's entire account (profile + every game's records) lives
- *  in one partition (USER#<email>) so it loads with one Query — O(1)
- *  partition access that scales horizontally to millions of users. Each
- *  game's leaderboard is its own partition (LEADERBOARD#<gameId>) so a
- *  ranking view is a single Query. At extreme scale these would be
- *  sharded by region/score-bucket without changing the query pattern.
- */
+async function ensureTable(): Promise<void> {
+  if (!tableReady) {
+    tableReady = getPool().query(
+      `CREATE TABLE IF NOT EXISTS astral_kv (
+         pk VARCHAR(255) NOT NULL, sk VARCHAR(255) NOT NULL,
+         data JSON NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+         PRIMARY KEY (pk, sk), INDEX idx_pk (pk))`
+    ).then(() => undefined).catch((e) => { tableReady = null; throw e })
+  }
+  return tableReady
+}
+
+type Item = Record<string, any>
+
+async function kvGet(pk: string, sk: string): Promise<Item | null> {
+  await ensureTable()
+  const [rows] = await getPool().query("SELECT data FROM astral_kv WHERE pk = ? AND sk = ? LIMIT 1", [pk, sk])
+  const row = (rows as any[])[0]
+  if (!row) return null
+  return typeof row.data === "string" ? JSON.parse(row.data) : row.data
+}
+
+async function kvPut(item: Item, conditionNotExists = false): Promise<void> {
+  await ensureTable()
+  const { PK, SK, ...rest } = item
+  const data = JSON.stringify({ PK, SK, ...rest })
+  if (conditionNotExists) {
+    const [res] = await getPool().query(
+      "INSERT IGNORE INTO astral_kv (pk, sk, data) VALUES (?, ?, ?)", [PK, SK, data])
+    if ((res as any).affectedRows === 0) throw new Error("ConditionalCheckFailedException")
+    return
+  }
+  await getPool().query(
+    "INSERT INTO astral_kv (pk, sk, data) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data)",
+    [PK, SK, data])
+}
+
+async function kvDelete(pk: string, sk: string): Promise<void> {
+  await ensureTable()
+  await getPool().query("DELETE FROM astral_kv WHERE pk = ? AND sk = ?", [pk, sk])
+}
+
+async function kvQuery(pk: string, skPrefix?: string, reverse = false): Promise<Item[]> {
+  await ensureTable()
+  const [rows] = skPrefix
+    ? await getPool().query(
+        `SELECT data FROM astral_kv WHERE pk = ? AND sk LIKE ? ORDER BY sk ${reverse ? "DESC" : "ASC"}`,
+        [pk, `${skPrefix}%`])
+    : await getPool().query(
+        `SELECT data FROM astral_kv WHERE pk = ? ORDER BY sk ${reverse ? "DESC" : "ASC"}`, [pk])
+  return (rows as any[]).map((r) => (typeof r.data === "string" ? JSON.parse(r.data) : r.data))
+}
+
+async function kvUpdate(pk: string, sk: string, fields: Item): Promise<void> {
+  const existing = (await kvGet(pk, sk)) || { PK: pk, SK: sk }
+  await kvPut({ ...existing, ...fields, PK: pk, SK: sk })
+}
+
 const userPk = (email: string) => `USER#${email.toLowerCase()}`
 const sessionPk = (token: string) => `SESSION#${token}`
 const warpSk = (game: GameId, banner: BannerType) => `WARP#${game}#${banner}`
@@ -70,60 +96,28 @@ const receiptSk = (submittedAt: number, id: string) => `RECEIPT#${String(submitt
 
 /* ---------- users ---------- */
 export async function getUserByEmail(email: string): Promise<User | null> {
-  const res = await docClient.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: userPk(email), SK: "PROFILE" } }),
-  )
+  const res = { Item: await kvGet(userPk(email), "PROFILE") }
   return (res.Item as User) || null
 }
 
 export async function createUser(user: User): Promise<void> {
-  await docClient.send(
-    new PutCommand({
-      TableName: TABLE_NAME,
-      Item: { PK: userPk(user.email), SK: "PROFILE", ...user },
-      ConditionExpression: "attribute_not_exists(PK)",
-    }),
-  )
+  await kvPut({ PK: userPk(user.email), SK: "PROFILE", ...user }, true)
 }
 
 export async function updateUserGameUid(email: string, game: GameId, uid: string): Promise<void> {
-  await docClient.send(
-    new UpdateCommand({
-      TableName: TABLE_NAME,
-      Key: { PK: userPk(email), SK: "PROFILE" },
-      UpdateExpression: "SET #uids.#g = :uid",
-      ExpressionAttributeNames: { "#uids": "uids", "#g": game },
-      ExpressionAttributeValues: { ":uid": uid },
-    }),
-  ).catch(async () => {
-    // uids map may not exist yet — create it first
-    await docClient.send(
-      new UpdateCommand({
-        TableName: TABLE_NAME,
-        Key: { PK: userPk(email), SK: "PROFILE" },
-        UpdateExpression: "SET #uids = :map",
-        ExpressionAttributeNames: { "#uids": "uids" },
-        ExpressionAttributeValues: { ":map": { [game]: uid } },
-      }),
-    )
-  })
+  const user = await getUserByEmail(email)
+  if (!user) return
+  await kvUpdate(userPk(email), "PROFILE", { uids: { ...(user.uids ?? {}), [game]: uid } })
 }
 
 /* ---------- todos (one item per user, stored as a list) ---------- */
 export async function getTodos(email: string): Promise<TodoItem[]> {
-  const res = await docClient.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: userPk(email), SK: "TODOS" } }),
-  )
+  const res = { Item: await kvGet(userPk(email), "TODOS") }
   return ((res.Item?.items as TodoItem[]) ?? []).sort((a, b) => a.createdAt - b.createdAt)
 }
 
 export async function saveTodos(email: string, items: TodoItem[]): Promise<void> {
-  await docClient.send(
-    new PutCommand({
-      TableName: TABLE_NAME,
-      Item: { PK: userPk(email), SK: "TODOS", items, updatedAt: Date.now() },
-    }),
-  )
+  await kvPut({ PK: userPk(email), SK: "TODOS", items, updatedAt: Date.now() })
 }
 
 /* ---------- activity / visit streaks (one row per user, SK = ACTIVITY) ---------- */
@@ -137,9 +131,7 @@ function daysBetween(a: string, b: string): number {
 }
 
 export async function getActivity(email: string): Promise<Activity | null> {
-  const res = await docClient.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: userPk(email), SK: "ACTIVITY" } }),
-  )
+  const res = { Item: await kvGet(userPk(email), "ACTIVITY") }
   if (!res.Item) return null
   const { PK, SK, ...activity } = res.Item as Activity & { PK: string; SK: string }
   return activity as Activity
@@ -171,12 +163,7 @@ export async function recordDailyVisit(email: string): Promise<Activity> {
     }
   }
 
-  await docClient.send(
-    new PutCommand({
-      TableName: TABLE_NAME,
-      Item: { PK: userPk(email), SK: "ACTIVITY", ...next },
-    }),
-  )
+  await kvPut({ PK: userPk(email), SK: "ACTIVITY", ...next })
   return next
 }
 
@@ -185,47 +172,22 @@ export async function setSupporter(
   isSupporter: boolean,
   status: SupporterStatus = isSupporter ? "approved" : "none",
 ): Promise<void> {
-  await docClient.send(
-    new UpdateCommand({
-      TableName: TABLE_NAME,
-      Key: { PK: userPk(email), SK: "PROFILE" },
-      UpdateExpression: "SET isSupporter = :s, supporterStatus = :st, supporterSince = :t",
-      ExpressionAttributeValues: {
-        ":s": isSupporter,
-        ":st": status,
-        ":t": isSupporter ? Date.now() : 0,
-      },
-    }),
-  )
+  await kvUpdate(userPk(email), "PROFILE", { isSupporter, supporterStatus: status, supporterSince: isSupporter ? Date.now() : 0 })
 }
 
 /* ---------- supporter receipts (admin-reviewed premium) ---------- */
 export async function createReceipt(receipt: ReceiptSubmission): Promise<void> {
-  await docClient.send(
-    new PutCommand({
-      TableName: TABLE_NAME,
-      Item: { PK: RECEIPTS_PK, SK: receiptSk(receipt.submittedAt, receipt.id), ...receipt },
-    }),
-  )
+  await kvPut({ PK: RECEIPTS_PK, SK: receiptSk(receipt.submittedAt, receipt.id), ...receipt })
 }
 
 // Newest-first list of all receipts (admin view).
 export async function listReceipts(): Promise<ReceiptSubmission[]> {
-  const res = await docClient.send(
-    new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND begins_with(SK, :sk)",
-      ExpressionAttributeValues: { ":pk": RECEIPTS_PK, ":sk": "RECEIPT#" },
-      ScanIndexForward: false, // newest first
-    }),
-  )
+  const res = { Items: await kvQuery(RECEIPTS_PK, "RECEIPT#", true) }
   return (res.Items as ReceiptSubmission[]) || []
 }
 
 export async function getReceipt(submittedAt: number, id: string): Promise<ReceiptSubmission | null> {
-  const res = await docClient.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: RECEIPTS_PK, SK: receiptSk(submittedAt, id) } }),
-  )
+  const res = { Item: await kvGet(RECEIPTS_PK, receiptSk(submittedAt, id)) }
   return (res.Item as ReceiptSubmission) || null
 }
 
@@ -236,36 +198,16 @@ export async function updateReceiptStatus(
   reviewedBy: string,
   reviewNote?: string,
 ): Promise<void> {
-  await docClient.send(
-    new UpdateCommand({
-      TableName: TABLE_NAME,
-      Key: { PK: RECEIPTS_PK, SK: receiptSk(submittedAt, id) },
-      UpdateExpression: "SET #s = :s, reviewedAt = :r, reviewedBy = :by, reviewNote = :note",
-      ExpressionAttributeNames: { "#s": "status" },
-      ExpressionAttributeValues: {
-        ":s": status,
-        ":r": Date.now(),
-        ":by": reviewedBy,
-        ":note": reviewNote ?? "",
-      },
-    }),
-  )
+  await kvUpdate(RECEIPTS_PK, receiptSk(submittedAt, id), { status, reviewedAt: Date.now(), reviewedBy, reviewNote: reviewNote ?? "" })
 }
 
 /* ---------- public game profiles (cached from Mihomo / Enka) ---------- */
 export async function saveGameProfile(email: string, profile: GameProfile): Promise<void> {
-  await docClient.send(
-    new PutCommand({
-      TableName: TABLE_NAME,
-      Item: { PK: userPk(email), SK: gameProfileSk(profile.gameId), ...profile },
-    }),
-  )
+  await kvPut({ PK: userPk(email), SK: gameProfileSk(profile.gameId), ...profile })
 }
 
 export async function getGameProfile(email: string, game: GameId): Promise<GameProfile | null> {
-  const res = await docClient.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: userPk(email), SK: gameProfileSk(game) } }),
-  )
+  const res = { Item: await kvGet(userPk(email), gameProfileSk(game)) }
   if (!res.Item) return null
   const { PK, SK, ...profile } = res.Item as GameProfile & { PK: string; SK: string }
   return profile as GameProfile
@@ -274,15 +216,12 @@ export async function getGameProfile(email: string, game: GameId): Promise<GameP
 /* ---------- sessions ---------- */
 export async function createSession(token: string, userId: string, expiresAt: number): Promise<void> {
   const session: Session = { id: token, userId, expiresAt }
-  await docClient.send(
-    new PutCommand({ TableName: TABLE_NAME, Item: { PK: sessionPk(token), SK: "SESSION", ...session } }),
+  await kvPut({ PK: sessionPk(token), SK: "SESSION", ...session })
   )
 }
 
 export async function getSession(token: string): Promise<Session | null> {
-  const res = await docClient.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: sessionPk(token), SK: "SESSION" } }),
-  )
+  const res = { Item: await kvGet(sessionPk(token), "SESSION") }
   const session = res.Item as Session | undefined
   if (!session) return null
   if (session.expiresAt < Date.now()) {
@@ -293,16 +232,12 @@ export async function getSession(token: string): Promise<Session | null> {
 }
 
 export async function deleteSession(token: string): Promise<void> {
-  await docClient.send(
-    new DeleteCommand({ TableName: TABLE_NAME, Key: { PK: sessionPk(token), SK: "SESSION" } }),
-  )
+  await kvDelete(sessionPk(token), "SESSION")
 }
 
 /* ---------- warps (game-scoped) ---------- */
 export async function getWarpRecord(email: string, game: GameId, banner: BannerType): Promise<WarpRecord> {
-  const res = await docClient.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: userPk(email), SK: warpSk(game, banner) } }),
-  )
+  const res = { Item: await kvGet(userPk(email), warpSk(game, banner)) }
   const rec = res.Item as WarpRecord | undefined
   return (
     rec || {
@@ -317,47 +252,21 @@ export async function getWarpRecord(email: string, game: GameId, banner: BannerT
 }
 
 export async function getGameWarpRecords(email: string, game: GameId): Promise<WarpRecord[]> {
-  // One Query pulls all of a user's records for a single game.
-  const res = await docClient.send(
-    new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
-      ExpressionAttributeValues: { ":pk": userPk(email), ":prefix": warpPrefix(game) },
-    }),
-  )
-  return (res.Items as WarpRecord[]) || []
+  return (await kvQuery(userPk(email), warpPrefix(game))) as WarpRecord[]
 }
 
 export async function saveWarpRecord(rec: WarpRecord): Promise<void> {
-  await docClient.send(
-    new PutCommand({
-      TableName: TABLE_NAME,
-      Item: {
-        PK: userPk(rec.userId),
-        SK: warpSk(rec.gameId, rec.bannerType),
-        ...rec,
-        updatedAt: Date.now(),
-      },
-    }),
-  )
+  await kvPut({ PK: userPk(rec.userId), SK: warpSk(rec.gameId, rec.bannerType), ...rec, updatedAt: Date.now() })
 }
 
-// Deletes a single warp record (one banner) for a user+game.
 export async function deleteWarpRecord(email: string, game: GameId, banner: BannerType): Promise<void> {
-  await docClient.send(
-    new DeleteCommand({ TableName: TABLE_NAME, Key: { PK: userPk(email), SK: warpSk(game, banner) } }),
-  )
+  await kvDelete(userPk(email), warpSk(game, banner))
 }
 
-// Removes a user's denormalized stats row from a game's leaderboard partition.
 export async function deleteUserStats(email: string, game: GameId): Promise<void> {
-  await docClient.send(
-    new DeleteCommand({ TableName: TABLE_NAME, Key: { PK: lbPk(game), SK: lbSk(email) } }),
-  )
+  await kvDelete(lbPk(game), lbSk(email))
 }
 
-// Wipes every banner record for one game and drops the user from that
-// game's leaderboard. Returns the number of banner records removed.
 export async function clearGameData(email: string, game: GameId): Promise<number> {
   const records = await getGameWarpRecords(email, game)
   await Promise.all(records.map((r) => deleteWarpRecord(email, game, r.bannerType)))
@@ -365,66 +274,31 @@ export async function clearGameData(email: string, game: GameId): Promise<number
   return records.length
 }
 
-export async function addPulls(
-  email: string,
-  game: GameId,
-  banner: BannerType,
-  newPulls: Pull[],
-): Promise<WarpRecord> {
+export async function addPulls(email: string, game: GameId, banner: BannerType, newPulls: Pull[]): Promise<WarpRecord> {
   const rec = await getWarpRecord(email, game, banner)
-  rec.pulls = [...newPulls, ...rec.pulls] // newest first
-  rec.userId = email.toLowerCase()
-  rec.gameId = game
-  rec.updatedAt = Date.now()
+  rec.pulls = [...newPulls, ...rec.pulls]
+  rec.userId = email.toLowerCase(); rec.gameId = game; rec.updatedAt = Date.now()
   await saveWarpRecord(rec)
   return rec
 }
 
-/**
- * Merges pulls into a banner, de-duplicating by pull id (stable HoYoverse id
- * for URL imports). Returns the number of genuinely new pulls added. Safe to
- * re-run with an overlapping history without creating duplicates.
- */
-export async function mergePulls(
-  email: string,
-  game: GameId,
-  banner: BannerType,
-  incoming: Pull[],
-): Promise<number> {
+export async function mergePulls(email: string, game: GameId, banner: BannerType, incoming: Pull[]): Promise<number> {
   const rec = await getWarpRecord(email, game, banner)
   const seen = new Set(rec.pulls.map((p) => p.id))
   const fresh = incoming.filter((p) => !seen.has(p.id))
   if (fresh.length === 0) return 0
-  // Combine, then sort newest-first by pull time for a stable timeline.
-  const combined = [...fresh, ...rec.pulls].sort((a, b) => b.pulledAt - a.pulledAt)
-  rec.pulls = combined
-  rec.userId = email.toLowerCase()
-  rec.gameId = game
-  rec.updatedAt = Date.now()
+  rec.pulls = [...fresh, ...rec.pulls].sort((a, b) => b.pulledAt - a.pulledAt)
+  rec.userId = email.toLowerCase(); rec.gameId = game; rec.updatedAt = Date.now()
   await saveWarpRecord(rec)
   return fresh.length
 }
 
-/* ---------- stats (denormalized into per-game LEADERBOARD partitions) ---------- */
 export async function saveUserStats(stats: UserStats): Promise<void> {
-  await docClient.send(
-    new PutCommand({
-      TableName: TABLE_NAME,
-      Item: { PK: lbPk(stats.gameId), SK: lbSk(stats.email), ...stats },
-    }),
-  )
+  await kvPut({ PK: lbPk(stats.gameId), SK: lbSk(stats.email), ...stats })
 }
 
 export async function getGameLeaderboard(game: GameId): Promise<UserStats[]> {
-  // Single Query against one game's LEADERBOARD partition — no Scan.
-  const res = await docClient.send(
-    new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk",
-      ExpressionAttributeValues: { ":pk": lbPk(game) },
-    }),
-  )
-  return (res.Items as UserStats[]) || []
+  return (await kvQuery(lbPk(game))) as UserStats[]
 }
 
 // Aggregate every game's leaderboard partition (used for global landing-page totals).
@@ -446,9 +320,7 @@ export async function seedGameStatsIfEmpty(game: GameId, demo: UserStats[]): Pro
 
 /** A single user's denormalized stats row for one game (or null). */
 export async function getUserStats(email: string, game: GameId): Promise<UserStats | null> {
-  const res = await docClient.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: lbPk(game), SK: lbSk(email) } }),
-  )
+  const res = { Item: await kvGet(lbPk(game), lbSk(email)) }
   if (!res.Item) return null
   const { PK, SK, ...stats } = res.Item as UserStats & { PK: string; SK: string }
   return stats as UserStats
@@ -491,3 +363,4 @@ export async function getStatsByUid(game: GameId, uid: string): Promise<UserStat
   const board = await getGameLeaderboard(game)
   return board.find((u) => u.uid === uid) ?? null
 }
+
