@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react"
-import { TrainFront, Wind, Cpu, Swords, Waves, Crosshair, Sparkles } from "lucide-react"
+import { TrainFront, Wind, Cpu, Swords, Waves, Crosshair, Sparkles, PawPrint, Zap, Egg, Moon } from "lucide-react"
 
-export type GameId = "hsr" | "genshin" | "zzz" | "hi3" | "wuwa" | "arknights" | "endfield"
+export type GameId = "hsr" | "genshin" | "zzz" | "hi3" | "wuwa" | "arknights" | "endfield" | "nexus" | "pokemon" | "evocreo" | "mhstories" | "evertale" | "limbus"
 
 export type ImportProvider = "mihomo" | "enka-genshin" | "enka-zzz" | "none"
 
@@ -200,11 +200,65 @@ export const GAMES: Record<GameId, GameDef> = {
       { id: "standard", name: "Standard Convene", short: "Standard", softPity: 66, hardPity: 80, limited: false },
     ],
   },
+  nexus: {
+    id: "nexus", name: "Honkai: Nexus Anima", short: "Nexus Anima", icon: PawPrint,
+    pullNoun: "Pull", pullPlural: "Pulls", pullVerb: "pull", currency: "TBD", currencyPerPull: 160, usdPerPull: 1.93, topRarity: 5, accent: "#a78bfa", importProvider: "none", uidPlaceholder: "manual only", uidLength: 0,
+    blurb: "HoYoverse creature-collector — track pulls manually until official history export exists. Pity rates to be confirmed at launch.",
+    banners: [
+      { id: "character", name: "Featured Banner", short: "Featured", softPity: 74, hardPity: 90, limited: true },
+      { id: "standard", name: "Standard Banner", short: "Standard", softPity: 74, hardPity: 90, limited: false },
+    ],
+  },
+  pokemon: {
+    id: "pokemon", name: "Pokémon Masters EX", short: "Pokémon Masters", icon: Zap,
+    pullNoun: "Scout", pullPlural: "Scouts", pullVerb: "scout", currency: "Gems", currencyPerPull: 300, usdPerPull: 2.0, topRarity: 5, accent: "#facc15", importProvider: "none", uidPlaceholder: "manual only", uidLength: 0,
+    blurb: "Track Sync Pair scouts manually. Scout Points guarantee at 400 points (approx. 134 scouts on paid banners vary).",
+    banners: [
+      { id: "featured", name: "Featured Sync Pair Scout", short: "Featured", softPity: 0, hardPity: 134, limited: true },
+      { id: "standard", name: "Standard Scout", short: "Standard", softPity: 0, hardPity: 134, limited: false },
+    ],
+  },
+  evocreo: {
+    id: "evocreo", name: "EvoCreo", short: "EvoCreo", icon: Egg,
+    pullNoun: "Summon", pullPlural: "Summons", pullVerb: "summon", currency: "Crystals", currencyPerPull: 100, usdPerPull: 1.0, topRarity: 5, accent: "#4ade80", importProvider: "none", uidPlaceholder: "manual only", uidLength: 0,
+    blurb: "Manually track Creo summons and collection pulls.",
+    banners: [
+      { id: "featured", name: "Featured Summon", short: "Featured", softPity: 0, hardPity: 100, limited: true },
+      { id: "standard", name: "Standard Summon", short: "Standard", softPity: 0, hardPity: 100, limited: false },
+    ],
+  },
+  mhstories: {
+    id: "mhstories", name: "Monster Hunter Stories", short: "MH Stories", icon: PawPrint,
+    pullNoun: "Pull", pullPlural: "Pulls", pullVerb: "pull", currency: "Tickets", currencyPerPull: 1, usdPerPull: 1.0, topRarity: 5, accent: "#fb923c", importProvider: "none", uidPlaceholder: "manual only", uidLength: 0,
+    blurb: "Manually track Monstie / egg pulls and rare dens.",
+    banners: [
+      { id: "featured", name: "Featured Pull", short: "Featured", softPity: 0, hardPity: 100, limited: true },
+      { id: "standard", name: "Standard Pull", short: "Standard", softPity: 0, hardPity: 100, limited: false },
+    ],
+  },
+  evertale: {
+    id: "evertale", name: "Evertale", short: "Evertale", icon: Sparkles,
+    pullNoun: "Summon", pullPlural: "Summons", pullVerb: "summon", currency: "Soul Stones", currencyPerPull: 100, usdPerPull: 1.5, topRarity: 5, accent: "#38bdf8", importProvider: "none", uidPlaceholder: "manual only", uidLength: 0,
+    blurb: "Manually track SSR summons; pity/spark varies by banner, confirm in-game.",
+    banners: [
+      { id: "featured", name: "Featured Summon", short: "Featured", softPity: 0, hardPity: 200, limited: true },
+      { id: "standard", name: "Standard Summon", short: "Standard", softPity: 0, hardPity: 200, limited: false },
+    ],
+  },
+  limbus: {
+    id: "limbus", name: "Limbus Company", short: "Limbus", icon: Moon,
+    pullNoun: "Extraction", pullPlural: "Extractions", pullVerb: "extract", currency: "Lunacy", currencyPerPull: 130, usdPerPull: 1.3, topRarity: 5, accent: "#e11d48", importProvider: "none", uidPlaceholder: "manual only", uidLength: 0,
+    blurb: "Manually track Identity/E.G.O extractions. No hard pity — spark via shards (200 shards for featured).",
+    banners: [
+      { id: "identity", name: "Identity Extraction", short: "Identity", softPity: 0, hardPity: 200, limited: true },
+      { id: "standard", name: "Standard Extraction", short: "Standard", softPity: 0, hardPity: 200, limited: false },
+    ],
+  },
 }
 
-export const GAME_LIST: GameDef[] = [GAMES.hsr, GAMES.genshin, GAMES.zzz, GAMES.hi3, GAMES.wuwa, GAMES.arknights, GAMES.endfield]
+export const GAME_LIST: GameDef[] = [GAMES.hsr, GAMES.genshin, GAMES.zzz, GAMES.hi3, GAMES.wuwa, GAMES.arknights, GAMES.endfield, GAMES.nexus, GAMES.pokemon, GAMES.evocreo, GAMES.mhstories, GAMES.evertale, GAMES.limbus]
 
-export const GAME_IDS: GameId[] = ["hsr", "genshin", "zzz", "hi3", "wuwa", "arknights", "endfield"]
+export const GAME_IDS: GameId[] = ["hsr", "genshin", "zzz", "hi3", "wuwa", "arknights", "endfield", "nexus", "pokemon", "evocreo", "mhstories", "evertale", "limbus"]
 
 export function isGameId(v: string): v is GameId {
   return (GAME_IDS as string[]).includes(v)
