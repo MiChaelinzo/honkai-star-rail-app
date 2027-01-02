@@ -11,11 +11,64 @@ const geistMono = Geist_Mono({
   subsets: ['latin'],
 })
 
+const SITE_URL = 'https://honkai-star-rail-app.vercel.app'
+const TITLE = 'Astral Warp Archive — Multi-Game Gacha Pull Tracker'
+const DESCRIPTION =
+  'Track pulls and pity across 13 gacha games. Import Honkai: Star Rail, Genshin Impact and Zenless Zone Zero pull history, plan banners, and unlock supporter tools for a one-time $5.'
+
 export const metadata: Metadata = {
-  title: 'Astral Warp Archive — Multi-Game Gacha Tracker',
-  description:
-    'Track pulls, pity, banner forecasts, and spending across seven games including Honkai: Star Rail, Genshin Impact, Wuthering Waves, Arknights, and Endfield. Plan your next five-star and share your luck.',
-  generator: 'v0.app',
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: TITLE,
+    template: '%s | Astral Warp Archive',
+  },
+  description: DESCRIPTION,
+  keywords: [
+    'gacha pull tracker',
+    'Honkai Star Rail warp tracker',
+    'Genshin Impact wish tracker',
+    'Zenless Zone Zero pull history',
+    'pity tracker',
+    'UIGF import',
+    'SRGF import',
+    'gacha pity calculator',
+  ],
+  applicationName: 'Astral Warp Archive',
+  authors: [{ name: 'CyberWorld' }],
+  creator: 'CyberWorld',
+  publisher: 'CyberWorld',
+  alternates: {
+    canonical: '/',
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
+  },
+  openGraph: {
+    type: 'website',
+    url: SITE_URL,
+    siteName: 'Astral Warp Archive',
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [
+      {
+        url: '/astral-warp-archive-hero.png',
+        alt: 'Astral Warp Archive multi-game gacha pull tracker',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: TITLE,
+    description: DESCRIPTION,
+    images: ['/astral-warp-archive-hero.png'],
+  },
   icons: {
     icon: [
       {
@@ -46,6 +99,23 @@ export const viewport: Viewport = {
   themeColor: '#111022',
 }
 
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'Astral Warp Archive',
+  url: SITE_URL,
+  description: DESCRIPTION,
+  applicationCategory: 'EntertainmentApplication',
+  operatingSystem: 'Web',
+  offers: {
+    '@type': 'Offer',
+    price: '5',
+    priceCurrency: 'USD',
+    description: 'One-time supporter contribution unlocking supporter tools.',
+  },
+  publisher: { '@type': 'Organization', name: 'CyberWorld' },
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -57,6 +127,10 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} bg-background`}
     >
       <body className="font-sans antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+        />
         {children}
         <PwaRegister />
         <Toaster position="top-center" />
