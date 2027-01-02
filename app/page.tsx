@@ -27,8 +27,8 @@ export default async function HomePage() {
     { icon: Coins, title: "Spending insights", desc: "See the estimated currency and real-money value behind your pulls, plus your true cost per five-star." },
     { icon: Trophy, title: "Global leaderboard", desc: "Compare luck scores, pull counts, and five-star hauls with trailblazers around the world." },
     { icon: Share2, title: "Shareable profiles", desc: "Show off your luck score, percentile, and showcase characters with a public link anyone can open." },
-    { icon: Globe2, title: "Built to scale", desc: "Powered by Amazon DynamoDB with single-digit millisecond reads, ready for millions of trailblazers." },
-    { icon: ShieldCheck, title: "Seven games, one home", desc: "Star Rail, Genshin, Zenless Zone Zero, Honkai Impact 3rd, Wuthering Waves, Arknights, and Endfield — all tracked side by side." }
+    { icon: Globe2, title: "Import your history", desc: "TiDB-backed archive with pull-history import for Honkai: Star Rail, Genshin Impact, and Zenless Zone Zero, plus UIGF/SRGF files." },
+    { icon: ShieldCheck, title: "Thirteen games, one home", desc: "Star Rail, Genshin, Zenless Zone Zero, Honkai Impact 3rd, Wuthering Waves, Arknights, Endfield, Nexus Anima, Pokémon Masters EX, EvoCreo, Monster Hunter Stories, Evertale, and Limbus Company — all tracked side by side." }
   ]
 
   return (
@@ -63,7 +63,7 @@ export default async function HomePage() {
               Every pull. Every game. <span className="bg-gradient-to-r from-primary via-accent to-primary bg-clip-text text-transparent">One clear picture.</span>
             </h1>
             <p className="max-w-md text-pretty leading-relaxed text-muted-foreground">
-              A calmer, smarter home for your pull history. See pity at a glance, plan for the banners you love, and celebrate every lucky moment with your community.
+              A calmer, smarter home for your pull history across 13 games. Import Honkai: Star Rail, Genshin Impact, and Zenless Zone Zero history, see pity at a glance, and plan for the banners you love. A one-time $5 supporter contribution unlocks Calculator, Forecast, Pull Database, Todo, and Timeline.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Button render={<Link href="/signup" />} nativeButton={false} size="lg">
@@ -102,14 +102,14 @@ export default async function HomePage() {
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Choose your universe</p>
-            <h2 className="mt-2 font-heading text-2xl font-bold tracking-tight md:text-3xl">Seven worlds. One home.</h2>
+            <h2 className="mt-2 font-heading text-2xl font-bold tracking-tight md:text-3xl">Thirteen worlds. One home.</h2>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">Your favorite games, finally sharing the same beautifully organized archive.</p>
           </div>
           <Button render={<Link href="/signup" />} nativeButton={false} variant="ghost" className="group">
             Explore all features <ArrowUpRight className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
           </Button>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {GAME_LIST.map((game) => (
             <Link
               key={game.id}
