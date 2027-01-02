@@ -91,6 +91,7 @@ const gameProfileSk = (game: GameId) => `GAMEPROFILE#${game}`
 const lbPk = (game: GameId) => `LEADERBOARD#${game}`
 const lbSk = (email: string) => `USER#${email.toLowerCase()}`
 const RECEIPTS_PK = "RECEIPTS"
+const SUPPORTER_EVENTS_PK = "SUPPORTER_EVENTS"
 // Sorts newest-last by submission time; querying then reversing gives newest-first.
 const receiptSk = (submittedAt: number, id: string) => `RECEIPT#${String(submittedAt).padStart(15, "0")}#${id}`
 
@@ -363,3 +364,26 @@ export async function getStatsByUid(game: GameId, uid: string): Promise<UserStat
   return board.find((u) => u.uid === uid) ?? null
 }
 
+
+/* ---------- supporter payment tracking (PayPal capture + webhook) ---------- */
+export type SupporterEvent = {
+  id: string; kind: string; email?: string; orderId?: string; captureId?: string
+  amount?: string; currency?: string; live: boolean; createdAt: number
+}
+// Idempotent by event id (order/capture/webhook id), so capture + webhook
+// for the same payment never double-count.
+export async function recordSupporterEvent(event: SupporterEvent): Promise<boolean> {
+  try {
+    await kvPut({ PK: SUPPORTER_EVENTS_PK, SK: `EVENT#${event.id}`, ...event }, true)
+    return true
+  } catch { return false }
+}
+export async function supporterStats(): Promise<{ total: number; live: number; latestAt: number | null }> {
+  const items = (await kvQuery(SUPPORTER_EVENTS_PK, "EVENT#")) as unknown as SupporterEvent[]
+  const paid = items.filter((e) => e.kind === "capture_completed" || e.kind === "webhook_capture_completed")
+  return {
+    total: paid.length,
+    live: paid.filter((e) => e.live).length,
+    latestAt: paid.length ? Math.max(...paid.map((e) => e.createdAt || 0)) : null,
+  }
+}

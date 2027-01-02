@@ -1,26 +1,15 @@
 import { NextResponse } from "next/server"
 import { getCurrentUser } from "@/lib/auth"
+import { PAYPAL_API, paypalToken } from "@/lib/paypal"
 
-const PAYPAL_API = "https://api-m.sandbox.paypal.com"
 
-async function getAccessToken() {
-  const credentials = Buffer.from(`${process.env.PAYPAL_CLIENT_ID}:${process.env.PAYPAL_CLIENT_SECRET}`).toString("base64")
-  const response = await fetch(`${PAYPAL_API}/v1/oauth2/token`, {
-    method: "POST",
-    headers: { Authorization: `Basic ${credentials}`, "Content-Type": "application/x-www-form-urlencoded" },
-    body: "grant_type=client_credentials",
-    cache: "no-store",
-  })
-  if (!response.ok) throw new Error("PayPal authentication failed")
-  return (await response.json()).access_token as string
-}
 
 export async function POST(request: Request) {
   const user = await getCurrentUser()
   if (!user) return NextResponse.json({ error: "You must be signed in." }, { status: 401 })
 
   try {
-    const token = await getAccessToken()
+    const token = await paypalToken()
     const origin = new URL(request.url).origin
     const response = await fetch(`${PAYPAL_API}/v2/checkout/orders`, {
       method: "POST",

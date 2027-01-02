@@ -105,7 +105,7 @@ export function SupporterStatus({
               </Paywall>
               <PayPalSupport />
             </div>
-            <p className="text-xs text-muted-foreground">PayPal checkout is available in sandbox mode for a $5 supporter contribution.</p>
+            <p className="text-xs text-muted-foreground">$5 supporter contribution via PayPal. Supporter status unlocks automatically after payment.</p>
           </>
         )}
       </CardContent>
