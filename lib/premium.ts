@@ -1,5 +1,6 @@
-// Central config for the honor-system Supporter unlock.
-export const PAYPAL_URL = "https://www.paypal.com/paypalme/michaelinzo77"
+// Central config for the Supporter unlock. Primary flow is live PayPal
+// checkout (/api/paypal/order -> capture -> auto-unlock); receipt upload
+// in the paywall dialog is only a manual fallback.
 export const PREMIUM_ROUTES = ["/calculator", "/forecast", "/todo", "/timeline", "/database"] as const
 export function isPremium(slug: string): boolean {
   const path = slug.startsWith("/") ? slug : `/${slug}`

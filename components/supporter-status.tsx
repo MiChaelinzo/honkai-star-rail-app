@@ -50,7 +50,7 @@ export function SupporterStatus({
             ? "Thank you — every premium tool is unlocked on your account."
             : isPending
               ? "Your receipt is being reviewed. Premium unlocks automatically once it's approved."
-              : "Upload a donation receipt to unlock the Calculator, Forecast, Todo List, Timeline, and full data export."}
+              : "A one-time $5 contribution via PayPal unlocks the Calculator, Forecast, Todo List, Timeline, and full data export — automatically after payment."}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -92,20 +92,20 @@ export function SupporterStatus({
                 </span>
                 <div>
                   <p className="text-sm font-semibold">Previous receipt was declined</p>
-                  <p className="text-xs text-muted-foreground">You can submit a new receipt below.</p>
+                  <p className="text-xs text-muted-foreground">You can pay via PayPal below, or submit a new receipt.</p>
                 </div>
               </div>
             ) : null}
             <div className="flex flex-wrap gap-2">
+              <PayPalSupport />
               <Paywall status={supporterStatus}>
-                <Button>
+                <Button variant="outline">
                   <Heart className="size-4" />
-                  {isRejected ? "Submit a new receipt" : "Become a Supporter"}
+                  {isRejected ? "Submit a new receipt" : "Upload receipt instead"}
                 </Button>
               </Paywall>
-              <PayPalSupport />
             </div>
-            <p className="text-xs text-muted-foreground">$5 supporter contribution via PayPal. Supporter status unlocks automatically after payment.</p>
+            <p className="text-xs text-muted-foreground">Secure PayPal checkout — supporter status unlocks automatically after payment, no receipt needed.</p>
           </>
         )}
       </CardContent>

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { CreditCard, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 
-export function PayPalSupport() {
+export function PayPalSupport({ className }: { className?: string }) {
   const [pending, setPending] = useState(false)
 
   async function startCheckout() {
@@ -22,9 +22,9 @@ export function PayPalSupport() {
   }
 
   return (
-    <Button type="button" variant="outline" onClick={startCheckout} disabled={pending}>
+    <Button type="button" className={className} onClick={startCheckout} disabled={pending}>
       {pending ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
-      Support with PayPal
+      Support with PayPal — $5
     </Button>
   )
 }

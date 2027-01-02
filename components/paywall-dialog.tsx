@@ -8,9 +8,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { PAYPAL_URL, PREMIUM_FEATURES } from "@/lib/premium"
+import { PREMIUM_FEATURES } from "@/lib/premium"
+import { PayPalSupport } from "@/components/paypal-support"
 import type { SupporterStatus } from "@/lib/types"
-import { Heart, ExternalLink, Check, Sparkles, Loader2, Upload, Clock } from "lucide-react"
+import { Check, Sparkles, Loader2, Upload, Clock } from "lucide-react"
 
 const PROVIDERS = ["PayPal", "Ko-fi", "Buy Me a Coffee", "Stripe", "Other"]
 
@@ -76,8 +77,8 @@ export function Paywall({
             </div>
             <DialogTitle className="text-center font-heading text-xl">Become a Supporter</DialogTitle>
             <DialogDescription className="text-center text-pretty">
-              Astral Warp Archive is built and run by one developer. Donate any amount, then upload your receipt — we
-              verify it and unlock every premium tool for good.
+              Astral Warp Archive is built and run by one developer. A one-time $5 supporter contribution via PayPal
+              unlocks every premium tool automatically after payment.
             </DialogDescription>
           </DialogHeader>
 
@@ -105,18 +106,18 @@ export function Paywall({
                 ))}
               </ul>
 
-              <Button
-                render={<a href={PAYPAL_URL} target="_blank" rel="noopener noreferrer" />}
-                nativeButton={false}
-                className="w-full"
-              >
-                <Heart className="size-4" />
-                Step 1 — Donate via PayPal
-                <ExternalLink className="size-3.5 opacity-70" />
-              </Button>
+              <PayPalSupport className="w-full" />
+              <p className="text-center text-[11px] leading-snug text-muted-foreground">
+                Secure PayPal checkout. Supporter unlocks automatically when you return — no receipt needed.
+              </p>
 
-              <form onSubmit={handleSubmit} className="mt-3 flex flex-col gap-3 border-t border-border/60 pt-3">
-                <p className="text-sm font-medium">Step 2 — Upload your receipt</p>
+              <details className="mt-3 border-t border-border/60 pt-3">
+                <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+                  Paid another way? Upload a receipt instead
+                </summary>
+              <form onSubmit={handleSubmit} className="mt-3 flex flex-col gap-3">
+                <p className="text-sm font-medium">Already paid another way? Upload your receipt</p>
+                <p className="text-[11px] text-muted-foreground">Fallback only — PayPal checkout above unlocks instantly.</p>
 
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="receipt">Receipt file</Label>
@@ -166,6 +167,7 @@ export function Paywall({
                   Your receipt is stored privately and only visible to admins for verification.
                 </p>
               </form>
+              </details>
             </>
           )}
         </DialogContent>

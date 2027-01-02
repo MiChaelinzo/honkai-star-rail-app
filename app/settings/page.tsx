@@ -16,12 +16,13 @@ import { Settings as SettingsIcon, LogOut, User } from "lucide-react"
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ game?: string }>
+  searchParams: Promise<{ game?: string; paypal?: string }>
 }) {
   const user = await getCurrentUser()
   if (!user) redirect("/login")
 
   const { gameId } = await resolvePageContext(searchParams)
+  const paypalResult = (await searchParams).paypal
   const game = getGame(gameId)
   const supporter = !!user.isSupporter
   const currentUid = user.uids?.[gameId] || (gameId === "hsr" ? user.uid : "") || ""
@@ -40,6 +41,20 @@ export default async function SettingsPage({
               <p className="text-muted-foreground">Manage your account, data, and Supporter status</p>
             </div>
           </div>
+
+          {paypalResult === "success" ? (
+            <div className="rounded-lg border border-chart-2/30 bg-chart-2/10 px-4 py-3 text-sm">
+              Payment complete — thank you! Supporter status is unlocked on your account.
+            </div>
+          ) : paypalResult === "cancelled" ? (
+            <div className="rounded-lg border border-border/60 bg-card/70 px-4 py-3 text-sm text-muted-foreground">
+              PayPal checkout cancelled — no payment was taken.
+            </div>
+          ) : paypalResult === "failed" ? (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
+              PayPal payment could not be verified. If you were charged, upload your receipt below and we will unlock you manually.
+            </div>
+          ) : null}
 
           {/* Account */}
           <Card className="border-border/60 bg-card/70 backdrop-blur">
