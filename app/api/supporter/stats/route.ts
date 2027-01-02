@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server"
 import { supporterStats } from "@/lib/db"
 
+// Revalidate at most once a minute so polling cannot hammer TiDB.
+export const revalidate = 60
+
 // Aggregate counts only (no emails/codes) so the daily supporter watch can
 // detect new supporters without any secret.
 export async function GET() {
