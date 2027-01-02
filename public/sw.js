@@ -1,6 +1,6 @@
 // Astral Warp Archive — minimal service worker for PWA installability + light offline.
-const CACHE = "awa-v1"
-const APP_SHELL = ["/", "/dashboard", "/quick-log", "/icon-512.png", "/apple-icon.png"]
+const CACHE = "awa-v2"
+const APP_SHELL = ["/", "/icon-512.png", "/apple-icon.png"]
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -26,17 +26,11 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return
   if (url.pathname.startsWith("/api") || url.pathname.startsWith("/u/")) return
 
-  // Network-first for navigations so logged-in data stays fresh; fall back to cache offline.
+  // Navigations are network-only and never cached: pages render signed-in
+  // data, and a cached copy would leak it to the next user of this browser.
+  // Offline, fall back to the cached public home shell only.
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const copy = res.clone()
-          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined)
-          return res
-        })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match("/dashboard"))),
-    )
+    event.respondWith(fetch(request).catch(() => caches.match("/")))
     return
   }
 

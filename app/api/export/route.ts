@@ -7,6 +7,10 @@ import { isGameId, type GameId } from "@/lib/games"
 export async function GET(request: Request) {
   const user = await getCurrentUser()
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  // Export is a Supporter perk; enforce it server-side, not just in the UI.
+  if (!user.isSupporter && !user.isAdmin) {
+    return NextResponse.json({ error: "Supporter feature." }, { status: 403 })
+  }
 
   const { searchParams } = new URL(request.url)
   const game = searchParams.get("game") || ""
@@ -23,6 +27,7 @@ export async function GET(request: Request) {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="astral-${game}-${stamp}.csv"`,
+        "Cache-Control": "private, no-store",
       },
     })
   }
@@ -38,6 +43,7 @@ export async function GET(request: Request) {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="astral-${game}-uigf-${stamp}.json"`,
+        "Cache-Control": "private, no-store",
       },
     })
   }

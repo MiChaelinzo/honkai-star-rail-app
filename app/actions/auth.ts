@@ -6,6 +6,7 @@ import { hashPassword, verifyPassword, startSession, endSession } from "@/lib/au
 import { buildUserStats } from "@/lib/warp-stats"
 import { fetchProfile, validateUid } from "@/lib/profile"
 import { GAME_IDS } from "@/lib/games"
+import { withinIpRateLimit, withinRateLimit } from "@/lib/rate-limit"
 
 export type AuthState = { error?: string } | undefined
 
@@ -19,9 +20,14 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
   const displayName = String(formData.get("displayName") || "").trim()
   const uid = String(formData.get("uid") || "").trim()
 
-  if (!isValidEmail(email)) return { error: "Please enter a valid email address." }
-  if (password.length < 6) return { error: "Password must be at least 6 characters." }
-  if (displayName.length < 2) return { error: "Display name must be at least 2 characters." }
+  if (email.length > 254 || !isValidEmail(email)) return { error: "Please enter a valid email address." }
+  if (password.length < 8 || password.length > 128) return { error: "Password must be 8-128 characters." }
+  if (displayName.length < 2 || displayName.length > 50) return { error: "Display name must be 2-50 characters." }
+  if (uid && !/^\d{5,12}$/.test(uid)) return { error: "UID must be 5-12 digits, or left blank." }
+  if (!(await withinIpRateLimit("signup-ip", 5, 60 * 60 * 1000)) ||
+      !(await withinRateLimit("signup-email", email, 3, 60 * 60 * 1000))) {
+    return { error: "Too many sign-up attempts. Please try again later." }
+  }
 
   const existing = await getUserByEmail(email)
   if (existing) return { error: "An account with this email already exists." }
@@ -61,10 +67,21 @@ export async function logIn(_prev: AuthState, formData: FormData): Promise<AuthS
   const email = String(formData.get("email") || "").trim().toLowerCase()
   const password = String(formData.get("password") || "")
 
-  if (!isValidEmail(email) || !password) return { error: "Invalid email or password." }
+  if (email.length > 254 || !isValidEmail(email) || !password || password.length > 128) {
+    return { error: "Invalid email or password." }
+  }
+  if (!(await withinIpRateLimit("login-ip-email", 10, 15 * 60 * 1000, undefined, email)) ||
+      !(await withinIpRateLimit("login-ip", 30, 15 * 60 * 1000))) {
+    return { error: "Too many sign-in attempts. Please wait a few minutes and try again." }
+  }
 
   const user = await getUserByEmail(email)
-  if (!user) return { error: "Invalid email or password." }
+  if (!user) {
+    // Spend the same bcrypt time as a real check so response timing does
+    // not reveal whether the account exists.
+    await hashPassword(password).catch(() => undefined)
+    return { error: "Invalid email or password." }
+  }
 
   const ok = await verifyPassword(password, user.passwordHash)
   if (!ok) return { error: "Invalid email or password." }

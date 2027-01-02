@@ -6,9 +6,10 @@ import type { Pull } from "./types"
  * Imports real pull history directly from HoYoverse's public gacha-log API.
  *
  * The player pastes the authenticated history URL extracted from their game
- * client cache. That URL already contains the correct regional host, path, and
- * `authkey`. We reuse it verbatim and only override the pagination params
- * (`gacha_type`, `page`, `size`, `end_id`) for each request.
+ * client cache. We NEVER fetch that URL verbatim (that would be an SSRF
+ * hole): the host must be a HoYoverse gacha-log host, the path must be a
+ * getGachaLog endpoint, and only an allowlist of query params is copied
+ * onto a URL we construct ourselves.
  *
  * The authkey is short-lived (~24h) and is NEVER persisted — it lives only for
  * the duration of the import request.
@@ -64,6 +65,26 @@ function gachaTypesFor(game: GameId): string[] {
   return Object.keys(GACHA_TYPE_MAP[game] || {})
 }
 
+const ALLOWED_PARAMS = [
+  "authkey", "authkey_ver", "sign_type", "auth_appid", "init_type",
+  "gacha_id", "timestamp", "lang", "device_type", "game_version",
+  "plat_type", "region", "game_biz", "default_gacha_type",
+]
+
+function validateTemplate(template: URL): URL {
+  const hostOk = template.protocol === "https:" &&
+    /^(public-operation-[a-z0-9-]+|hk4e-api(-os)?)\.hoyoverse\.com$/.test(template.hostname)
+  if (!hostOk || !template.pathname.endsWith("/getGachaLog")) {
+    throw new ProfileError("That link is not a HoYoverse pull-history URL. Copy the full link from your game client.", 400)
+  }
+  const u = new URL(`https://${template.hostname}${template.pathname}`)
+  for (const name of ALLOWED_PARAMS) {
+    const v = template.searchParams.get(name)
+    if (v !== null && v.length <= 4096) u.searchParams.set(name, v)
+  }
+  return u
+}
+
 function buildRequestUrl(template: URL, gachaType: string, page: number, endId: string, size = 20): string {
   const u = new URL(template.toString())
   u.searchParams.set("gacha_type", gachaType)
@@ -97,11 +118,12 @@ export async function importGachaLogFromUrl(game: GameId, pastedUrl: string): Pr
 
   let template: URL
   try {
-    template = new URL(pastedUrl.trim())
+    template = new URL(pastedUrl.trim().slice(0, 8192))
   } catch {
     throw new ProfileError("That doesn't look like a valid URL. Paste the full link from your game client.", 400)
   }
 
+  template = validateTemplate(template)
   if (!template.searchParams.get("authkey")) {
     throw new ProfileError("That URL is missing its authkey. Make sure you copied the entire link.", 400)
   }
@@ -124,6 +146,8 @@ export async function importGachaLogFromUrl(game: GameId, pastedUrl: string): Pr
         res = await fetch(url, {
           headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
           cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
         })
       } catch {
         throw new ProfileError("Couldn't reach HoYoverse's servers. Please try again.", 502)
@@ -164,8 +188,8 @@ export async function importGachaLogFromUrl(game: GameId, pastedUrl: string): Pr
         if (![3, 4, 5].includes(rarity)) continue
         if (!byBanner[bannerId]) byBanner[bannerId] = []
         byBanner[bannerId].push({
-          id: item.id, // stable HoYoverse id -> enables dedupe
-          name: item.name,
+          id: String(item.id).slice(0, 64), // stable HoYoverse id -> enables dedupe
+          name: String(item.name || "Unknown").slice(0, 100),
           rarity,
           type: classifyType(item.item_type),
           pulledAt: new Date(item.time.replace(" ", "T")).getTime() || Date.now(),

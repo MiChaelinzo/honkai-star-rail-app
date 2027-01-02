@@ -2,10 +2,17 @@ import "server-only"
 import { cookies } from "next/headers"
 import bcrypt from "bcryptjs"
 import { nanoid } from "nanoid"
+import { createHash } from "crypto"
 import { createSession, getSession, deleteSession, getUserByEmail } from "./db"
 import type { PublicUser, User } from "./types"
 
 const COOKIE_NAME = "astral_session"
+
+// Only the SHA-256 of a session token is stored, so a database leak does
+// not hand out usable session cookies. (Deploying this signs everyone out once.)
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex")
+}
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30 // 30 days
 
 export async function hashPassword(password: string): Promise<string> {
@@ -19,7 +26,7 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 export async function startSession(userId: string): Promise<void> {
   const token = nanoid(32)
   const expiresAt = Date.now() + SESSION_TTL
-  await createSession(token, userId, expiresAt)
+  await createSession(hashToken(token), userId, expiresAt)
   const cookieStore = await cookies()
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
@@ -33,8 +40,8 @@ export async function startSession(userId: string): Promise<void> {
 export async function endSession(): Promise<void> {
   const cookieStore = await cookies()
   const token = cookieStore.get(COOKIE_NAME)?.value
-  if (token) await deleteSession(token)
-  cookieStore.delete(COOKIE_NAME)
+  if (token) await deleteSession(hashToken(token))
+  cookieStore.set(COOKIE_NAME, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 })
 }
 
 export async function getCurrentUser(): Promise<PublicUser | null> {
@@ -43,7 +50,7 @@ export async function getCurrentUser(): Promise<PublicUser | null> {
   if (!token) return null
   let session, user
   try {
-    session = await getSession(token)
+    session = await getSession(hashToken(token))
     if (!session) return null
     user = await getUserByEmail(session.userId)
   } catch { return null }

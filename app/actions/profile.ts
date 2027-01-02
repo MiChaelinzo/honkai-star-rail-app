@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth"
 import { saveGameProfile, updateUserGameUid } from "@/lib/db"
 import { fetchProfile, validateUid, ProfileError } from "@/lib/profile"
 import { getGame, isGameId } from "@/lib/games"
+import { withinRateLimit } from "@/lib/rate-limit"
 
 export type SyncState = { error?: string; success?: string } | undefined
 
@@ -24,6 +25,9 @@ export async function syncProfile(_prev: SyncState, formData: FormData): Promise
     return { error: `${def.name} has no public profile API — track pulls manually.` }
   }
 
+  if (!(await withinRateLimit("profile-sync", user.email.toLowerCase(), 20, 60 * 60 * 1000))) {
+    return { error: "Too many profile syncs. Please try again later." }
+  }
   const uid = String(formData.get("uid") || "").trim()
   if (!validateUid(game, uid)) return { error: `Enter a valid ${def.uidLength}-digit ${def.short} UID.` }
 

@@ -18,6 +18,7 @@ import { parseUigf } from "@/lib/uigf"
 import { ProfileError } from "@/lib/profile-error"
 import type { Pull } from "@/lib/types"
 import { getGame, isGameId, getBanner, GAME_IDS, type GameId } from "@/lib/games"
+import { withinRateLimit } from "@/lib/rate-limit"
 
 async function refreshStats(email: string, game: GameId, displayName: string, uid: string) {
   const records = await getGameWarpRecords(email, game)
@@ -40,9 +41,10 @@ export async function recordPull(_prev: WarpActionState, formData: FormData): Pr
   const bannerDef = getBanner(game, banner)
   if (!bannerDef) return { error: "Invalid banner." }
 
-  const name = String(formData.get("name") || "").trim()
+  const name = String(formData.get("name") || "").trim().slice(0, 100)
   const rarity = Number(formData.get("rarity")) as 3 | 4 | 5
-  const type = String(formData.get("type") || "character") as "character" | "weapon"
+  const typeRaw = String(formData.get("type") || "character")
+  const type = (typeRaw === "weapon" ? "weapon" : "character") as "character" | "weapon"
   const won5050Raw = String(formData.get("won5050") || "")
 
   if (!name) return { error: "Enter the item or character name." }
@@ -71,10 +73,10 @@ export async function importPulls(_prev: WarpActionState, formData: FormData): P
   const bannerDef = getBanner(game, banner)
   if (!bannerDef) return { error: "Invalid banner." }
 
-  const raw = String(formData.get("bulk") || "").trim()
+  const raw = String(formData.get("bulk") || "").trim().slice(0, 50_000)
   if (!raw) return { error: "Paste at least one pull." }
 
-  const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean)
+  const lines = raw.split("\n").map((l) => l.trim().slice(0, 120)).filter(Boolean).slice(0, 1000)
   const pulls: Pull[] = []
   const now = Date.now()
   for (let i = 0; i < lines.length; i++) {
@@ -207,7 +209,10 @@ export async function importFromUrl(_prev: WarpActionState, formData: FormData):
     return { error: "URL import isn't available for this game." }
   }
 
-  const url = String(formData.get("url") || "").trim()
+  if (!(await withinRateLimit("gacha-import", user.email.toLowerCase(), 10, 60 * 60 * 1000))) {
+    return { error: "Too many imports. Please try again later." }
+  }
+  const url = String(formData.get("url") || "").trim().slice(0, 8192)
   if (!url) return { error: "Paste your in-game history URL." }
 
   let result
@@ -249,6 +254,10 @@ export async function importFromFile(_prev: WarpActionState, formData: FormData)
   if (file && typeof (file as File).text === "function") {
     text = await (file as File).text()
   }
+  if (!(await withinRateLimit("gacha-import", user.email.toLowerCase(), 10, 60 * 60 * 1000))) {
+    return { error: "Too many imports. Please try again later." }
+  }
+  if (text.length > 10 * 1024 * 1024) return { error: "That file is too large (max 10 MB)." }
   if (!text.trim()) return { error: "Choose a UIGF/SRGF .json file to import." }
 
   let data: unknown

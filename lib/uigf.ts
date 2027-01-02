@@ -142,16 +142,17 @@ export function parseUigf(game: GameId, data: unknown): UigfImportResult {
 
   for (const block of blocks) {
     uid = uid || block.uid
-    for (const r of block.list) {
+    for (const r of block.list.slice(0, 20000)) {
+      if (total >= 20000) break
       const gt = String(r.uigf_gacha_type ?? r.gacha_type ?? "")
       const bannerId = typeMap[gt]
       if (!bannerId) continue
       const rarity = Number(r.rank_type) as 3 | 4 | 5
       if (![3, 4, 5].includes(rarity)) continue
-      const name = (r.name && String(r.name)) || (r.item_id ? `Item ${r.item_id}` : "Unknown")
+      const name = ((r.name && String(r.name)) || (r.item_id ? `Item ${r.item_id}` : "Unknown")).slice(0, 100)
       if (!byBanner[bannerId]) byBanner[bannerId] = []
       byBanner[bannerId].push({
-        id: r.id ? String(r.id) : `${gt}-${r.time}-${name}`,
+        id: (r.id ? String(r.id) : `${gt}-${r.time}-${name}`).slice(0, 128),
         name,
         rarity,
         type: classifyItemType(r.item_type || ""),
@@ -233,7 +234,11 @@ export function buildCsvExport(game: GameId, records: WarpRecord[]): string {
     for (const p of rec.pulls) all.push({ banner: rec.bannerType, p })
   }
   all.sort((a, b) => b.p.pulledAt - a.p.pulledAt)
-  const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+  // Neutralise spreadsheet formula injection (=, +, -, @, tab, CR prefixes).
+  const esc = (v: string) => {
+    const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
+    return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
+  }
   for (const { banner, p } of all) {
     rows.push(
       [

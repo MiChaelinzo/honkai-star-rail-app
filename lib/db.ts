@@ -387,3 +387,34 @@ export async function supporterStats(): Promise<{ total: number; live: number; l
     latestAt: paid.length ? Math.max(...paid.map((e) => e.createdAt || 0)) : null,
   }
 }
+
+/* ---------- rate limiting (fixed window, TiDB-backed) ---------- */
+let rateTableReady: Promise<void> | null = null
+function ensureRateTable(): Promise<void> {
+  if (!rateTableReady) {
+    rateTableReady = getPool().query(
+      `CREATE TABLE IF NOT EXISTS astral_rate_limits (
+         rl_key VARCHAR(64) NOT NULL PRIMARY KEY,
+         window_start BIGINT NOT NULL,
+         hit_count INT NOT NULL DEFAULT 0)`
+    ).then(() => undefined).catch((e) => { rateTableReady = null; throw e })
+  }
+  return rateTableReady
+}
+
+/** Atomically increments the counter for a hashed key; returns the new count. */
+export async function consumeRateLimit(hashedKey: string, windowMs: number): Promise<number> {
+  await ensureRateTable()
+  const windowStart = Math.floor(Date.now() / windowMs) * windowMs
+  await getPool().query(
+    `INSERT INTO astral_rate_limits (rl_key, window_start, hit_count) VALUES (?, ?, 1)
+     ON DUPLICATE KEY UPDATE
+       hit_count = IF(window_start = VALUES(window_start), hit_count + 1, 1),
+       window_start = VALUES(window_start)`,
+    [hashedKey, windowStart])
+  const [rows] = await getPool().query(
+    "SELECT hit_count FROM astral_rate_limits WHERE rl_key = ? AND window_start = ? LIMIT 1",
+    [hashedKey, windowStart])
+  const row = (rows as any[])[0]
+  return row ? Number(row.hit_count) : 1
+}
